@@ -3,6 +3,7 @@ import { useId, useState } from 'react'
 import { message, upload } from '@/lib/client.ts'
 import { LIMITS } from '@/lib/surprise.ts'
 import type { Block, PrizeKind } from '@/lib/types.ts'
+import { StoriesForm } from './StoriesForm'
 
 export function Field({ label, value, onChange, area, max = 300, type = 'text', hint, placeholder }: {
   label: string; value: string; onChange: (v: string) => void
@@ -44,8 +45,8 @@ const ACCEPT = {
 }
 const NAMES = { image: 'фото', audio: 'аудио', video: 'видео' }
 
-function FileField({ token, kind, value, onChange }: {
-  token: string; kind: 'image' | 'audio' | 'video'; value: string; onChange: (file: string) => void
+export function FileField({ token, kind, value, onChange, label }: {
+  token: string; kind: 'image' | 'audio' | 'video'; value: string; onChange: (file: string) => void; label?: string
 }) {
   const id = useId()
   const [busy, setBusy] = useState(false)
@@ -64,7 +65,7 @@ function FileField({ token, kind, value, onChange }: {
         input.value = ''
         setBusy(false)
       }} />
-      <label htmlFor={id} className="small-btn">{busy ? 'Загружаем…' : `${value ? 'Заменить' : 'Загрузить'} ${NAMES[kind]}`}</label>
+      <label htmlFor={id} className="small-btn">{busy ? 'Загружаем…' : label ?? `${value ? 'Заменить' : 'Загрузить'} ${NAMES[kind]}`}</label>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )
@@ -126,6 +127,8 @@ export function BlockForm({ block: b, token, onChange }: {
         )}
       </>
     }
+    case 'stories':
+      return <StoriesForm block={b} token={token} onChange={onChange} />
     case 'music':
       return <>
         <FileField token={token} kind="audio" value={b.file} onChange={(file) => set({ file })} />

@@ -1,9 +1,10 @@
 // Чистая логика без базы и сети: используется и сервером, и редактором
+import { SLIDE_COLORS, SLIDE_LAYOUTS } from './types.ts'
 import type {
-  Block, BlockType, InviteResponse, LockKind, PrizeKind, PublicBlock, Surprise, Theme,
+  Block, BlockType, InviteResponse, LockKind, PrizeKind, PublicBlock, Slide, Surprise, Theme,
 } from './types.ts'
 
-export const LIMITS = { blocks: 40, storyItems: 30, options: 6, invites: 8 }
+export const LIMITS = { blocks: 40, storyItems: 30, options: 6, invites: 8, slides: 24, slideFiles: 4 }
 const FILE_NAME = /^[a-f0-9]{32}\.(jpg|png|webp|gif|mp3|m4a|ogg|wav|mp4|webm)$/
 
 export const isFileName = (v: unknown): v is string => typeof v === 'string' && FILE_NAME.test(v)
@@ -17,6 +18,21 @@ const iso = (v: unknown) => {
 }
 function oneOf<T extends string>(v: unknown, allowed: readonly T[]): T {
   return allowed.includes(v as T) ? (v as T) : allowed[0]
+}
+
+function cleanSlides(raw: unknown): Slide[] {
+  const seen = new Set<string>()
+  return list(raw, LIMITS.slides).flatMap((v) => {
+    const s = (v ?? {}) as Record<string, unknown>
+    const id = str(s.id, 40)
+    if (!/^[\w-]+$/.test(id) || seen.has(id)) return []
+    seen.add(id)
+    return [{
+      id, files: list(s.files, LIMITS.slideFiles).filter(isFileName),
+      label: str(s.label, 40), title: str(s.title, 80), text: str(s.text, 400),
+      layout: oneOf(s.layout, SLIDE_LAYOUTS), color: oneOf(s.color, SLIDE_COLORS),
+    }]
+  })
 }
 
 function cleanBlock(raw: unknown): Block | null {
@@ -37,6 +53,8 @@ function cleanBlock(raw: unknown): Block | null {
           return { file: file(item.file), caption: str(item.caption, 300), date: str(item.date, 40) }
         }),
       }
+    case 'stories':
+      return { id, type: 'stories', heading: str(b.heading, 120), slides: cleanSlides(b.slides) }
     case 'music':
       return { id, type: 'music', file: file(b.file), title: str(b.title, 120) }
     case 'quiz':
@@ -99,12 +117,15 @@ export function isCorrect(expected: string, given: string): boolean {
   return g !== '' && expected.split(';').some((a) => normalizeAnswer(a) === g)
 }
 
+export const slideReady = (s: Slide) => Boolean(s.files.length || s.title.trim() || s.text.trim())
+
 /** Чего не хватает блоку; пустая строка, если он готов */
 export function blockProblem(b: Block): string {
   switch (b.type) {
     case 'text': return b.text.trim() || b.heading.trim() ? '' : 'напишите текст'
     case 'photo': return b.file ? '' : 'добавьте фото'
     case 'story': return b.items.some((i) => i.file) ? '' : 'добавьте хотя бы одно фото'
+    case 'stories': return b.slides.some(slideReady) ? '' : 'добавьте хотя бы один слайд'
     case 'music': return b.file ? '' : 'загрузите аудиофайл'
     case 'quiz': {
       if (!b.question.trim()) return 'напишите вопрос'
@@ -128,6 +149,7 @@ export function toPublic(b: Block): PublicBlock {
     return { id: b.id, type: 'quiz', question: b.question, options: b.options.filter((o) => o.trim()) }
   }
   if (b.type === 'story') return { ...b, items: b.items.filter((i) => i.file) }
+  if (b.type === 'stories') return { ...b, slides: b.slides.filter(slideReady) }
   if (b.type === 'invite') return { ...b, places: b.places.filter((p) => p.trim()), times: b.times.filter(Boolean) }
   return b
 }

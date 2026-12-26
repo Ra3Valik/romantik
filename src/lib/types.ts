@@ -18,8 +18,24 @@ export type PrizeKind = 'coupon' | 'certificate' | 'video' | 'hint'
 export type PrizeBlock = { id: string; type: 'prize'; kind: PrizeKind; title: string; text: string; file: string }
 export type InviteBlock = { id: string; type: 'invite'; heading: string; text: string; places: string[]; times: string[] }
 
+export const SLIDE_LAYOUTS = ['bottom', 'top', 'cover'] as const
+export const SLIDE_COLORS = ['cherry', 'night', 'meadow', 'sun', 'plum'] as const
+export type SlideLayout = (typeof SLIDE_LAYOUTS)[number]
+export type SlideColor = (typeof SLIDE_COLORS)[number]
+export type Slide = {
+  id: string
+  files: string[]
+  label: string
+  title: string
+  text: string
+  /** Где текст: под фото, над фото или поверх фото на весь экран */
+  layout: SlideLayout
+  color: SlideColor
+}
+export type StoriesBlock = { id: string; type: 'stories'; heading: string; slides: Slide[] }
+
 export type Block =
-  | TextBlock | PhotoBlock | StoryBlock | MusicBlock | QuizBlock | PuzzleBlock | PrizeBlock | InviteBlock
+  | TextBlock | PhotoBlock | StoryBlock | StoriesBlock | MusicBlock | QuizBlock | PuzzleBlock | PrizeBlock | InviteBlock
 export type BlockType = Block['type']
 
 /** То, что видит получатель: без правильного ответа и подсказки */

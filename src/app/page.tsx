@@ -6,7 +6,7 @@ export default function Home() {
     <main className="home" data-theme="cherry">
       <section className="hero">
         <div>
-          <p className="logo">Романтик</p>
+          <p className="home-top"><span className="logo">Романтик</span><a href="/account">Аккаунт</a></p>
           <h1>Сюрприз, который открывают по ссылке</h1>
           <p className="lead">
             Сложите в него ваши фото, вопросы о вас двоих и приз. Отправьте ссылку, а мы покажем, когда её открыли.

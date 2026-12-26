@@ -1,9 +1,22 @@
 import { randomBytes } from 'node:crypto'
 import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
-import { UserError } from './store.ts'
+import { type User, userBySession } from './accounts.ts'
+import { UserError, limit } from './store.ts'
 
 const COOKIE = 'romantik_visitor'
+export const SESSION = 'romantik_session'
+
+export const isHttps = (req: NextRequest) =>
+  (req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol).startsWith('https')
+
+export const userOf = (req: NextRequest): User | null => userBySession(req.cookies.get(SESSION)?.value ?? '')
+
+/** Лимит по IP. Адрес известен только за своим прокси, который ставит X-Real-IP (TRUST_PROXY=1) */
+export function limitIp(req: Request, action: string, perHour: number) {
+  const ip = process.env.TRUST_PROXY === '1' ? req.headers.get('x-real-ip') : null
+  if (ip) limit(`${action}:${ip}`, perHour, 3600_000)
+}
 
 /** Выполняет действие от имени посетителя и заводит ему cookie, если её ещё нет */
 export async function asVisitor(req: NextRequest, action: (visitor: string) => unknown): Promise<NextResponse> {
@@ -18,7 +31,7 @@ export async function asVisitor(req: NextRequest, action: (visitor: string) => u
   if (visitor !== known) {
     res.cookies.set(COOKIE, visitor, {
       httpOnly: true, sameSite: 'lax', path: '/', maxAge: 365 * 86400,
-      secure: (req.headers.get('x-forwarded-proto') ?? req.nextUrl.protocol).startsWith('https'),
+      secure: isHttps(req),
     })
   }
   return res

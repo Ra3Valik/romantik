@@ -1,0 +1,28 @@
+name: romantik
+services:
+  app:
+    image: romantik:latest
+    restart: unless-stopped
+    environment:
+      TRUST_PROXY: "1"
+      APP_SECRET: ${APP_SECRET:?}
+    volumes:
+      - data:/data
+    # Сервер маленький и занят не только сайтом
+    mem_limit: 450m
+    logging: &logs
+      options: { max-size: 5m, max-file: "3" }
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    mem_limit: 80m
+    logging: *logs
+volumes:
+  data:
+  caddy:

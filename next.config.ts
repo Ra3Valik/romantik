@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next'
 
 const config: NextConfig = {
+  output: process.env.STANDALONE ? 'standalone' : undefined,
   poweredByHeader: false,
   async headers() {
     return [

@@ -6,19 +6,20 @@ import type { AuthorView } from '@/lib/store.ts'
 import { LIMITS, blockProblem, toPublic } from '@/lib/surprise.ts'
 import { emptyBlock } from '@/lib/templates.ts'
 import type { Block, BlockType, LockKind, Surprise, Theme } from '@/lib/types.ts'
+import { type AiAccess, AiPanel } from './AiPanel'
 import { BlockForm, DateField, Field } from './BlockForm'
 import { BlockView } from './BlockView'
 import { SharePanel } from './SharePanel'
 
 const BLOCKS: Record<BlockType, string> = {
-  text: 'Текст', photo: 'Фото', story: 'Фотоистория', music: 'Музыка',
+  text: 'Текст', photo: 'Фото', story: 'Фотоистория', stories: 'Сторис', music: 'Музыка',
   quiz: 'Вопрос', puzzle: 'Пазл', prize: 'Приз', invite: 'Приглашение',
 }
 const THEMES: Record<Theme, string> = { cherry: 'Вишня', night: 'Ночь', meadow: 'Луг' }
-const TABS = { page: 'Страница', access: 'Доступ', share: 'Отправка' }
+const TABS = { page: 'Страница', claude: 'Claude', access: 'Доступ', share: 'Отправка' }
 type Tab = keyof typeof TABS
 
-export function Editor({ token, initial }: { token: string; initial: AuthorView }) {
+export function Editor({ token, initial, ai }: { token: string; initial: AuthorView; ai: AiAccess }) {
   const router = useRouter()
   const [data, setData] = useState<Surprise>(initial.data)
   const [meta, setMeta] = useState({ slug: initial.slug, published: initial.published, hasSecret: initial.hasSecret })
@@ -27,6 +28,9 @@ export function Editor({ token, initial }: { token: string; initial: AuthorView 
   const [preview, setPreview] = useState(false)
   const [status, setStatus] = useState<'saved' | 'dirty' | 'error'>('saved')
   const [error, setError] = useState('')
+
+  const [askFor, setAskFor] = useState('')
+  const [aiBusy, setAiBusy] = useState(false)
 
   const latest = useRef({ data, secret })
   latest.current = { data, secret }
@@ -77,6 +81,16 @@ export function Editor({ token, initial }: { token: string; initial: AuthorView 
 
   const set = (fields: Partial<Surprise>) => setData((d) => ({ ...d, ...fields }))
   const setBlocks = (f: (b: Block[]) => Block[]) => setData((d) => ({ ...d, blocks: f(d.blocks) }))
+  const aiPanel = (scope: string, type: BlockType | 'page') => (
+    <AiPanel key={scope} access={ai} token={token} scope={scope} type={type} beforeRun={() => save()} onBusy={setAiBusy}
+      onResult={(blocks) => {
+        const before = latest.current.data.blocks
+        setBlocks(() => blocks)
+        // Отменяем только то, что менял Claude: другие блоки автор мог поправить позже
+        const old = before.find((b) => b.id === scope)
+        return () => setBlocks((now) => (old ? now.map((b) => (b.id === scope ? old : b)) : before))
+      }} />
+  )
   const move = (i: number, by: number) => setBlocks((bs) => {
     const next = [...bs]
     ;[next[i], next[i + by]] = [next[i + by], next[i]]
@@ -104,7 +118,7 @@ export function Editor({ token, initial }: { token: string; initial: AuthorView 
         </p>
       )}
       <div className={preview ? 'work show-preview' : 'work'}>
-        <div className="forms">
+        <div className={aiBusy ? 'forms is-busy' : 'forms'} inert={aiBusy}>
           {tab === 'page' && <>
             <section className="panel">
               <div className="pair">
@@ -129,6 +143,7 @@ export function Editor({ token, initial }: { token: string; initial: AuthorView 
                     <h2>{BLOCKS[b.type]}</h2>
                     {problem && <span className="todo">{problem}</span>}
                     <div className="tools">
+                      <button className="small-btn" aria-expanded={askFor === b.id} onClick={() => setAskFor(askFor === b.id ? '' : b.id)}>Claude</button>
                       <button className="small-btn" disabled={i === 0} aria-label="Поднять блок" onClick={() => move(i, -1)}>↑</button>
                       <button className="small-btn" disabled={i === data.blocks.length - 1} aria-label="Опустить блок" onClick={() => move(i, 1)}>↓</button>
                       <button className="small-btn" onClick={() => {
@@ -136,6 +151,7 @@ export function Editor({ token, initial }: { token: string; initial: AuthorView 
                       }}>Удалить</button>
                     </div>
                   </div>
+                  {askFor === b.id && aiPanel(b.id, b.type)}
                   <BlockForm block={b} token={token}
                     onChange={(update) => setBlocks((bs) => bs.map((x) => (x.id === b.id ? update(x) : x)))} />
                 </section>
@@ -153,6 +169,13 @@ export function Editor({ token, initial }: { token: string; initial: AuthorView 
               </section>
             )}
           </>}
+          {tab === 'claude' && (
+            <section className="panel">
+              <h2>Попросить Claude</h2>
+              <p>Claude видит всю страницу и может менять, добавлять и переставлять любые блоки. Правку можно отменить.</p>
+              {aiPanel('', 'page')}
+            </section>
+          )}
           {tab === 'access' && <>
             <section className="panel">
               <h2>Когда откроется</h2>

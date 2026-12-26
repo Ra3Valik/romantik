@@ -19,12 +19,12 @@ type Row = {
 }
 type Visit = { unlocked: string; solved: string; responses: string; opened: number }
 
-const dataDir = () => process.env.DATA_DIR || join(/* turbopackIgnore: true */ process.cwd(), 'data')
+export const dataDir = () => process.env.DATA_DIR || join(/* turbopackIgnore: true */ process.cwd(), 'data')
 const uploadsDir = () => join(dataDir(), 'uploads')
 
 const cache = globalThis as unknown as { romantikDb?: DatabaseSync }
 
-function db(): DatabaseSync {
+export function db(): DatabaseSync {
   if (cache.romantikDb) return cache.romantikDb
   mkdirSync(uploadsDir(), { recursive: true })
   const d = new DatabaseSync(join(dataDir(), 'romantik.db'))
@@ -55,24 +55,50 @@ function db(): DatabaseSync {
     CREATE TABLE IF NOT EXISTS failures (
       surprise_id INTEGER NOT NULL REFERENCES surprises(id) ON DELETE CASCADE, at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+      api_key TEXT NOT NULL DEFAULT '', key_hint TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS hits (key TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS hits_by_key ON hits (key, at);
   `)
+  const columns = d.prepare('PRAGMA table_info(surprises)').all().map((c) => c.name)
+  if (!columns.includes('user_id')) {
+    d.exec(`
+      ALTER TABLE surprises ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
+      ALTER TABLE surprises ADD COLUMN token_enc TEXT NOT NULL DEFAULT '';
+    `)
+  }
   cache.romantikDb = d
   return d
 }
 
-const sha = (v: string) => createHash('sha256').update(v).digest('hex')
+export const sha = (v: string) => createHash('sha256').update(v).digest('hex')
 const parse = (row: Row) => JSON.parse(row.data) as Surprise
 
-function hashSecret(secret: string): string {
+export function hashSecret(secret: string): string {
   const salt = randomBytes(16)
   return `${salt.toString('hex')}:${scryptSync(secret, salt, 32).toString('hex')}`
 }
-function checkSecret(secret: string, stored: string): boolean {
+export function checkSecret(secret: string, stored: string): boolean {
   const [salt, hash] = stored.split(':')
   if (!salt || !hash) return false
   return timingSafeEqual(scryptSync(secret, Buffer.from(salt, 'hex'), 32), Buffer.from(hash, 'hex'))
 }
 const lockSecret = (kind: string, v: string) => (kind === 'question' ? normalizeAnswer(v) : v.trim())
+
+/** Не больше max действий с одним ключом за окно времени */
+export function limit(key: string, max: number, windowMs: number, text = 'Слишком часто. Попробуйте позже') {
+  const now = Date.now()
+  db().prepare('DELETE FROM hits WHERE at < ?').run(now - 3600_000)
+  const { n } = db().prepare('SELECT COUNT(*) AS n FROM hits WHERE key = ? AND at > ?').get(key, now - windowMs) as { n: number }
+  if (n >= max) throw new UserError(text, 429)
+  db().prepare('INSERT INTO hits (key, at) VALUES (?, ?)').run(key, now)
+}
 
 // --- Автор ---
 
@@ -142,7 +168,7 @@ export function deleteSurprise(token: string) {
 
 const MB = 1024 * 1024
 export const MAX_UPLOAD = 60 * MB
-const MAX_FILES = 80
+const MAX_FILES = 200
 const at = (b: Buffer, offset: number, text: string) => b.toString('latin1', offset, offset + text.length) === text
 
 /** Тип определяем по содержимому, а не по имени файла */

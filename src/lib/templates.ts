@@ -1,6 +1,8 @@
-import type { Block, BlockType, Surprise, Theme } from './types.ts'
+import type { Block, BlockType, Slide, Surprise, Theme } from './types.ts'
 
-const newId = () => Math.random().toString(36).slice(2, 12)
+export const newId = () => Math.random().toString(36).slice(2, 12)
+
+export const emptySlide = (): Slide => ({ id: newId(), files: [], label: '', title: '', text: '', layout: 'bottom', color: 'cherry' })
 
 export function emptyBlock(type: BlockType): Block {
   const id = newId()
@@ -8,6 +10,7 @@ export function emptyBlock(type: BlockType): Block {
     case 'text': return { id, type, heading: '', text: '' }
     case 'photo': return { id, type, file: '', caption: '' }
     case 'story': return { id, type, heading: 'Наша история', items: [{ file: '', caption: '', date: '' }] }
+    case 'stories': return { id, type, heading: 'Наш год', slides: [] }
     case 'music': return { id, type, file: '', title: '' }
     case 'quiz': return { id, type, question: '', options: [], answer: '', hint: '' }
     case 'puzzle': return { id, type, file: '', size: 3, text: 'Собери нашу фотографию' }
@@ -20,9 +23,14 @@ function block<T extends BlockType>(type: T, fields: Partial<Extract<Block, { ty
   return { ...emptyBlock(type), ...fields } as Block
 }
 
-export type TemplateId = 'quest' | 'story' | 'date' | 'blank'
+export type TemplateId = 'year' | 'quest' | 'story' | 'date' | 'blank'
 
 export const TEMPLATES: { id: TemplateId; name: string; about: string; theme: Theme; blocks: () => Block[] }[] = [
+  {
+    id: 'year', name: 'Год в 12 сторис', theme: 'night',
+    about: 'Загрузите фото за год, а мы разложим их по месяцам и придумаем подписи',
+    blocks: () => [block('music'), block('stories')],
+  },
   {
     id: 'quest', name: 'Квест с призом', theme: 'cherry',
     about: 'Вопросы о вас двоих, пазл из общего фото и приз в конце',
@@ -55,6 +63,6 @@ export const TEMPLATES: { id: TemplateId; name: string; about: string; theme: Th
 ]
 
 export function fromTemplate(id: unknown): Surprise {
-  const t = TEMPLATES.find((x) => x.id === id) ?? TEMPLATES[3]
+  const t = TEMPLATES.find((x) => x.id === id) ?? TEMPLATES[TEMPLATES.length - 1]
   return { recipient: '', author: '', theme: t.theme, blocks: t.blocks(), openAt: '', lock: { kind: 'none', question: '' } }
 }

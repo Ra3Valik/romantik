@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { formatTime, message } from '@/lib/client.ts'
 import type { InviteBlock, InviteResponse, PrizeKind, PublicBlock, PuzzleBlock } from '@/lib/types.ts'
 import { SecretForm } from './Player'
+import { StoriesCard } from './Stories'
 
 export type Actions = {
   solve: (block: string, answer: string) => Promise<void>
@@ -44,6 +45,8 @@ export function BlockView({ block: b, solved = false, response, autoPlay, action
           ))}
         </section>
       )
+    case 'stories':
+      return <StoriesCard block={b} />
     case 'music':
       return (
         <section className="b-music">
