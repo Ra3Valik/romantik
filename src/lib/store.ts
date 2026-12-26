@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { blockProblem, cleanSurprise, isCorrect, isTask, normalizeAnswer, toPublic, visibleBlocks } from './surprise.ts'
+import { eventText, send, telegramEnabled } from './telegram.ts'
 import type { EventKind, InviteResponse, PublicState, Surprise, SurpriseEvent } from './types.ts'
 
 export class UserError extends Error {
@@ -16,6 +17,7 @@ export class UserError extends Error {
 
 type Row = {
   id: number; slug: string; data: string; lock_hash: string; published: number; author_visitor: string
+  tg_chat: string; tg_tz: string
 }
 type Visit = { unlocked: string; solved: string; responses: string; opened: number }
 
@@ -71,6 +73,13 @@ export function db(): DatabaseSync {
     d.exec(`
       ALTER TABLE surprises ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL;
       ALTER TABLE surprises ADD COLUMN token_enc TEXT NOT NULL DEFAULT '';
+    `)
+  }
+  if (!columns.includes('tg_chat')) {
+    d.exec(`
+      ALTER TABLE surprises ADD COLUMN tg_chat TEXT NOT NULL DEFAULT '';
+      ALTER TABLE surprises ADD COLUMN tg_tz TEXT NOT NULL DEFAULT '';
+      ALTER TABLE surprises ADD COLUMN tg_code TEXT NOT NULL DEFAULT '';
     `)
   }
   cache.romantikDb = d
@@ -156,6 +165,29 @@ export function listEvents(token: string): SurpriseEvent[] {
   return db().prepare('SELECT id, kind, detail, at FROM events WHERE surprise_id = ? ORDER BY id DESC LIMIT 100')
     .all(byToken(token).id).map((e) => ({ ...e })) as SurpriseEvent[]
 }
+
+// --- Telegram ---
+
+export const telegramStatus = (token: string): 'none' | 'off' | 'on' =>
+  !telegramEnabled() ? 'none' : byToken(token).tg_chat ? 'on' : 'off'
+
+/** Одноразовый код для ссылки на бота. Старый код при этом перестаёт действовать */
+export function telegramCode(token: string, timeZone: string): string {
+  const code = randomBytes(16).toString('base64url')
+  db().prepare('UPDATE surprises SET tg_code = ?, tg_tz = ? WHERE id = ?').run(sha(code), timeZone, byToken(token).id)
+  return code
+}
+/** Имя получателя, если код верный, иначе null */
+export function connectTelegram(code: string, chat: string): string | null {
+  const row = db().prepare("SELECT * FROM surprises WHERE tg_code = ? AND tg_code != ''").get(sha(code)) as Row | undefined
+  if (!row) return null
+  db().prepare("UPDATE surprises SET tg_chat = ?, tg_code = '' WHERE id = ?").run(chat, row.id)
+  return parse(row).recipient
+}
+export const disconnectChat = (chat: string) =>
+  Number(db().prepare("UPDATE surprises SET tg_chat = '' WHERE tg_chat = ?").run(chat).changes) > 0
+export const disconnectSurprise = (token: string) =>
+  void db().prepare("UPDATE surprises SET tg_chat = '', tg_code = '' WHERE id = ?").run(byToken(token).id)
 
 export function deleteSurprise(token: string) {
   const row = byToken(token)
@@ -245,6 +277,10 @@ function logEvent(row: Row, visitor: string, kind: EventKind, detail = '') {
   if (visitor === row.author_visitor) return
   db().prepare('INSERT INTO events (surprise_id, kind, detail, at) VALUES (?, ?, ?, ?)')
     .run(row.id, kind, detail, new Date().toISOString())
+  if (row.tg_chat && telegramEnabled()) {
+    const text = eventText(kind, detail, parse(row).recipient, row.tg_tz)
+    if (text) send(row.tg_chat, text)
+  }
 }
 
 const isEarly = (data: Surprise) => Boolean(data.openAt) && Date.now() < Date.parse(data.openAt)

@@ -9,7 +9,9 @@ import * as store from '../src/lib/store.ts'
 import { cleanSurprise } from '../src/lib/surprise.ts'
 import { fromTemplate } from '../src/lib/templates.ts'
 import type { StoriesBlock } from '../src/lib/types.ts'
-import { dateFromName, monthOf, periods, spread, yearSlides } from '../src/lib/year.ts'
+import { handle } from '../src/lib/bot.ts'
+import { eventText } from '../src/lib/telegram.ts'
+import { dateFromName, evenMonths, monthOf, periods, spread, yearSlides } from '../src/lib/year.ts'
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), 'romantik-'))
 const file = (n: number, ext = 'jpg') => `${n.toString(16).padStart(32, '0')}.${ext}`
@@ -87,4 +89,30 @@ test('аккаунт: вход, привязка сюрпризов, ключ з
   assert.equal(acc.userBySession(session), null)
   for (let i = 0; i < 8; i++) assert.throws(() => acc.login('me@example.com', 'nope'), /не подошли/)
   assert.throws(() => acc.login('me@example.com', 'password3'), /много попыток/)
+})
+
+test('фото без дат раскладываются поровну и по порядку', () => {
+  const m = evenMonths(Array.from({ length: 24 }, (_, i) => ({ id: i, time: 100 - i })), 1000)
+  assert.equal(m.get(23), 1000)
+  assert.equal(m.get(0), 1011)
+  assert.equal(new Set(m.values()).size, 12)
+  assert.deepEqual([...evenMonths([{ id: 5, time: 1 }], 1000)], [[5, 1000]])
+})
+
+test('Telegram: одноразовый код, тексты, отключение', async () => {
+  const token = store.createSurprise({ ...fromTemplate('blank'), recipient: 'Аня' })
+  assert.equal(store.telegramStatus(token), 'none')
+  process.env.TELEGRAM_BOT_TOKEN = 'test'
+  const code = store.telegramCode(token, 'Europe/Moscow')
+  assert.match(code, /^[\w-]{1,64}$/)
+  assert.match(handle('7', '/start wrong'), /устарела/)
+  assert.match(handle('7', `/start ${code}`), /Готово.*Аня/)
+  assert.match(handle('8', `/start ${code}`), /устарела/)
+  assert.equal(store.telegramStatus(token), 'on')
+  assert.match(handle('7', '/stop'), /отключены/)
+  assert.equal(store.telegramStatus(token), 'off')
+  delete process.env.TELEGRAM_BOT_TOKEN
+  const accepted = JSON.stringify({ accepted: true, place: 'Кафе', time: '2027-02-14T16:00:00.000Z' })
+  assert.match(eventText('accepted', accepted, 'Аня', 'Europe/Moscow'), /14 февраля.*19:00\nКафе/)
+  assert.match(eventText('accepted', accepted, '', 'Нет/Такой'), /16:00 UTC/)
 })

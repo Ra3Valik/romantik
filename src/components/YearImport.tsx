@@ -1,30 +1,13 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { message, upload } from '@/lib/client.ts'
+import { pool, readDate } from '@/lib/photos.ts'
 import { LIMITS } from '@/lib/surprise.ts'
 import type { Slide } from '@/lib/types.ts'
-import { OCCASIONS, type Occasion, dateFromName, monthName, monthOf, periods, spread, yearSlides } from '@/lib/year.ts'
+import { OCCASIONS, type Occasion, evenMonths, monthName, monthOf, periods, spread, yearSlides } from '@/lib/year.ts'
 
 type Photo = { id: number; file: File; url: string; month: number | null; time: number }
-const UNDATED_SHOWN = 30
-
-async function readDate(file: File): Promise<Date | null> {
-  try {
-    const { default: exifr } = await import('exifr')
-    const tags = await exifr.parse(file, ['DateTimeOriginal', 'CreateDate'])
-    const d = tags?.DateTimeOriginal ?? tags?.CreateDate
-    if (d instanceof Date && d.getFullYear() > 1990 && d.getTime() < Date.now() + 86400_000) return d
-  } catch {}
-  return dateFromName(file.name)
-}
-
-/** Выполняет задачи по несколько штук сразу */
-async function pool<T>(items: T[], size: number, run: (item: T) => Promise<void>) {
-  const queue = [...items]
-  await Promise.all(Array.from({ length: size }, async () => {
-    for (let item = queue.shift(); item !== undefined; item = queue.shift()) await run(item)
-  }))
-}
+const UNDATED_SHOWN = 60
 
 export function YearImport({ token, replacing, onDone, onCancel }: {
   token: string; replacing: boolean; onDone: (slides: Slide[]) => void; onCancel: () => void
@@ -35,6 +18,9 @@ export function YearImport({ token, replacing, onDone, onCancel }: {
   const [manual, setManual] = useState<Record<number, number[]>>({})
   const [opened, setOpened] = useState<number | null>(null)
   const [occasion, setOccasion] = useState<Occasion>('anniversary')
+  const [marked, setMarked] = useState<number[]>([])
+  const [bulkMonth, setBulkMonth] = useState('')
+  const [over, setOver] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const urls = useRef<string[]>([])
@@ -54,8 +40,14 @@ export function YearImport({ token, replacing, onDone, onCancel }: {
     return ids ? all.filter((p) => ids.includes(p.id)) : spread(all, LIMITS.slideFiles)
   }
 
-  async function add(list: FileList) {
-    const files = [...list]
+  function assign(months: Map<number, number>) {
+    setPhotos((all) => all.map((p) => (months.has(p.id) ? { ...p, month: months.get(p.id)! } : p)))
+    setMarked([])
+  }
+
+  async function add(files: File[]) {
+    if (!files.length || busy) return
+    setBusy('Читаем даты…')
     setError('')
     const found: Photo[] = []
     let done = 0
@@ -104,33 +96,51 @@ export function YearImport({ token, replacing, onDone, onCancel }: {
   return (
     <div className="year">
       <p>Выберите сразу все фото за год. Мы возьмём дату съёмки из файлов и разложим их по месяцам, до четырёх на слайд. На сайт попадут только выбранные.</p>
-      <div className="file">
-        <input id="year-files" type="file" accept="image/*" multiple disabled={busy !== ''} onChange={(e) => {
-          if (e.target.files?.length) {
-            setBusy('Читаем даты…')
-            add(e.target.files)
-          }
-          e.target.value = ''
-        }} />
-        <label htmlFor="year-files" className={photos.length ? 'small-btn' : 'btn'}>{photos.length ? 'Добавить ещё фото' : 'Выбрать фото'}</label>
-        <button type="button" className="small-btn" onClick={onCancel}>Отмена</button>
+      <div className={over ? 'drop is-over' : 'drop'}
+        onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
+        onDrop={(e) => {
+          e.preventDefault()
+          setOver(false)
+          add([...e.dataTransfer.files].filter((f) => f.type.startsWith('image/') || /\.hei[cf]$/i.test(f.name)))
+        }}>
+        <div className="file">
+          <input id="year-files" type="file" accept="image/*" multiple disabled={busy !== ''} onChange={(e) => {
+            const files = [...(e.target.files ?? [])]
+            e.target.value = ''
+            add(files)
+          }} />
+          <label htmlFor="year-files" className={photos.length ? 'small-btn' : 'btn'}>{photos.length ? 'Добавить ещё фото' : 'Выбрать фото'}</label>
+          <button type="button" className="small-btn" onClick={onCancel}>Отмена</button>
+        </div>
+        <p>{photos.length
+          ? `Добавлено фото: ${photos.length}.`
+          : 'Или перетащите сюда все фото разом. В окне выбора можно отметить всё сочетанием Ctrl+A, а на телефоне долгим нажатием на первое фото. Если выбирается только по одному, просто добавляйте их по очереди: они накапливаются.'}</p>
       </div>
       {undated.length > 0 && (
         <div className="undated">
-          <h3>Без даты: {undated.length}</h3>
-          <p>Обычно дату стирают мессенджеры. Укажите месяц, и фото попадёт в сторис.</p>
+          <h3>Без даты съёмки: {undated.length}</h3>
+          <p>Обычно дату стирают мессенджеры. Разложите такие фото одной кнопкой или отметьте несколько и укажите месяц.</p>
+          <div className="row">
+            <button type="button" className="small-btn" onClick={() => assign(evenMonths(undated.map((p) => ({ id: p.id, time: p.file.lastModified })), from))}>Разложить поровну по 12 месяцам</button>
+            <button type="button" className="small-btn" onClick={() => assign(new Map(undated.map((p) => [p.id, monthOf(new Date(p.file.lastModified))])))}>Взять дату файла</button>
+          </div>
           <div className="picks">
             {undated.slice(0, UNDATED_SHOWN).map((p) => (
-              <div key={p.id}>
-                <img src={p.url} alt={p.file.name} loading="lazy" />
-                <input type="month" aria-label={`Месяц для ${p.file.name}`} onBlur={(e) => {
-                  const m = /^(\d{4})-(\d\d)$/.exec(e.target.value)
-                  if (m && Number(m[1]) > 1990) setPhotos((all) => all.map((x) => (x.id === p.id ? { ...x, month: Number(m[1]) * 12 + Number(m[2]) - 1 } : x)))
-                }} />
-              </div>
+              <button type="button" key={p.id} aria-pressed={marked.includes(p.id)} aria-label={p.file.name}
+                onClick={() => setMarked((m) => (m.includes(p.id) ? m.filter((x) => x !== p.id) : [...m, p.id]))}>
+                <img src={p.url} alt="" loading="lazy" /></button>
             ))}
           </div>
           {undated.length > UNDATED_SHOWN && <small>Показаны первые {UNDATED_SHOWN}. Остальные появятся, когда разберёте эти.</small>}
+          <div className="row">
+            <button type="button" className="small-btn" onClick={() => setMarked(marked.length ? [] : undated.map((p) => p.id))}>{marked.length ? 'Снять отметки' : 'Отметить все'}</button>
+            <select aria-label="Месяц для отмеченных" value={bulkMonth} onChange={(e) => setBulkMonth(e.target.value)}>
+              <option value="">Месяц…</option>
+              {Array.from({ length: 36 }, (_, i) => monthOf(new Date()) - i).map((m) => <option key={m} value={m}>{monthName(m)}</option>)}
+            </select>
+            <button type="button" className="small-btn" disabled={!marked.length || !bulkMonth}
+              onClick={() => assign(new Map(marked.map((id) => [id, Number(bulkMonth)])))}>Назначить месяц: {marked.length} фото</button>
+          </div>
         </div>
       )}
       {from !== undefined && <>

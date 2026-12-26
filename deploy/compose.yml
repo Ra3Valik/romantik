@@ -6,6 +6,7 @@ services:
     environment:
       TRUST_PROXY: "1"
       APP_SECRET: ${APP_SECRET:?}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
     volumes:
       - data:/data
     # Сервер маленький и занят не только сайтом

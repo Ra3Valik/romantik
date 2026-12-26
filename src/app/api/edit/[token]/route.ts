@@ -1,12 +1,13 @@
 import type { NextRequest } from 'next/server'
 import { asVisitor, errorResponse, readJson } from '@/lib/http.ts'
-import { deleteSurprise, listEvents, saveSurprise } from '@/lib/store.ts'
+import { deleteSurprise, listEvents, saveSurprise, telegramStatus } from '@/lib/store.ts'
 
 type Ctx = { params: Promise<{ token: string }> }
 
 export async function GET(_req: Request, { params }: Ctx) {
   try {
-    return Response.json({ events: listEvents((await params).token) })
+    const { token } = await params
+    return Response.json({ events: listEvents(token), telegram: telegramStatus(token) })
   } catch (e) {
     return errorResponse(e)
   }

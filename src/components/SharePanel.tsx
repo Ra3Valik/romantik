@@ -41,6 +41,8 @@ export function SharePanel({ token, slug, published, onPublish, onDelete }: {
 }) {
   const [qr, setQr] = useState('')
   const [events, setEvents] = useState<SurpriseEvent[] | null>(null)
+  const [telegram, setTelegram] = useState<'none' | 'off' | 'on'>('none')
+  const [botUrl, setBotUrl] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Панель появляется только после нажатия на вкладку, поэтому window здесь всегда есть
@@ -50,13 +52,15 @@ export function SharePanel({ token, slug, published, onPublish, onDelete }: {
     QRCode.toDataURL(link, { width: 640, margin: 2, color: { dark: '#5c0d20', light: '#ffffff' } }).then(setQr, () => {})
   }, [link])
   const loadEvents = useCallback(() => {
-    api<{ events: SurpriseEvent[] }>(`/api/edit/${token}`, 'GET')
-      .then((r) => { setEvents(r.events); setError('') }, (e) => setError(message(e)))
+    api<{ events: SurpriseEvent[]; telegram: 'none' | 'off' | 'on' }>(`/api/edit/${token}`, 'GET')
+      .then((r) => { setEvents(r.events); setTelegram(r.telegram); setError('') }, (e) => setError(message(e)))
   }, [token])
   useEffect(() => {
     loadEvents()
     const timer = setInterval(() => { if (!document.hidden) loadEvents() }, 15_000)
-    return () => clearInterval(timer)
+    // Автор возвращается из Telegram: сразу показываем, что бот подключён
+    window.addEventListener('focus', loadEvents)
+    return () => { clearInterval(timer); window.removeEventListener('focus', loadEvents) }
   }, [loadEvents])
 
   async function publish(v: boolean) {
@@ -88,6 +92,27 @@ export function SharePanel({ token, slug, published, onPublish, onDelete }: {
         <ul className="events">{events.map((e) => <li key={e.id}><time>{formatTime(e.at)}</time>{describe(e)}</li>)}</ul>
       )}
     </section>
+    {telegram !== 'none' && (
+      <section className="panel">
+        <h2>Уведомления в Telegram</h2>
+        {telegram === 'on' ? <>
+          <p>Подключены. Бот напишет, когда сюрприз откроют, пройдут задания или ответят на приглашение.</p>
+          <button className="small-btn" onClick={() => {
+            setBotUrl('')
+            api(`/api/edit/${token}/telegram`, 'DELETE').then(loadEvents, (e) => setError(message(e)))
+          }}>Отключить</button>
+        </> : botUrl ? <>
+          <p>Откройте бота и нажмите «Запустить» (Start).</p>
+          <a className="btn" href={botUrl} target="_blank" rel="noreferrer">Открыть бота</a>
+        </> : <>
+          <p>Бот напишет вам, когда сюрприз откроют, пройдут задания или ответят на приглашение.</p>
+          <button className="small-btn" onClick={() => {
+            api<{ url: string }>(`/api/edit/${token}/telegram`, 'POST', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+              .then((r) => setBotUrl(r.url), (e) => setError(message(e)))
+          }}>Подключить Telegram</button>
+        </>}
+      </section>
+    )}
     <section className="panel">
       <h2>Ссылка на редактор</h2>
       <p>Сохраните её: по ней можно вернуться с другого устройства. Никому не отправляйте, в ней видны все ответы.</p>

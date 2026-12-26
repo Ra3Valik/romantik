@@ -6,7 +6,7 @@ import type { AuthorView } from '@/lib/store.ts'
 import { LIMITS, blockProblem, toPublic } from '@/lib/surprise.ts'
 import { emptyBlock } from '@/lib/templates.ts'
 import type { Block, BlockType, LockKind, Surprise, Theme } from '@/lib/types.ts'
-import { type AiAccess, AiPanel } from './AiPanel'
+import { AiPanel } from './AiPanel'
 import { BlockForm, DateField, Field } from './BlockForm'
 import { BlockView } from './BlockView'
 import { SharePanel } from './SharePanel'
@@ -19,7 +19,11 @@ const THEMES: Record<Theme, string> = { cherry: 'Вишня', night: 'Ночь',
 const TABS = { page: 'Страница', claude: 'Claude', access: 'Доступ', share: 'Отправка' }
 type Tab = keyof typeof TABS
 
-export function Editor({ token, initial, ai }: { token: string; initial: AuthorView; ai: AiAccess }) {
+export function Editor({ token, initial, ai }: {
+  token: string; initial: AuthorView
+  /** Подключён ли ключ Claude. Без него кнопок Claude нет */
+  ai: boolean
+}) {
   const router = useRouter()
   const [data, setData] = useState<Surprise>(initial.data)
   const [meta, setMeta] = useState({ slug: initial.slug, published: initial.published, hasSecret: initial.hasSecret })
@@ -82,7 +86,7 @@ export function Editor({ token, initial, ai }: { token: string; initial: AuthorV
   const set = (fields: Partial<Surprise>) => setData((d) => ({ ...d, ...fields }))
   const setBlocks = (f: (b: Block[]) => Block[]) => setData((d) => ({ ...d, blocks: f(d.blocks) }))
   const aiPanel = (scope: string, type: BlockType | 'page') => (
-    <AiPanel key={scope} access={ai} token={token} scope={scope} type={type} beforeRun={() => save()} onBusy={setAiBusy}
+    <AiPanel key={scope} token={token} scope={scope} type={type} beforeRun={() => save()} onBusy={setAiBusy}
       onResult={(blocks) => {
         const before = latest.current.data.blocks
         setBlocks(() => blocks)
@@ -102,7 +106,7 @@ export function Editor({ token, initial, ai }: { token: string; initial: AuthorV
       <header className="bar">
         <a href="/" className="logo">Романтик</a>
         <nav aria-label="Разделы редактора">
-          {(Object.keys(TABS) as Tab[]).map((t) => (
+          {(Object.keys(TABS) as Tab[]).filter((t) => t !== 'claude' || ai).map((t) => (
             <button key={t} aria-current={tab === t && !preview ? 'page' : undefined}
               onClick={() => { setTab(t); setPreview(false) }}>{TABS[t]}</button>
           ))}
@@ -143,7 +147,7 @@ export function Editor({ token, initial, ai }: { token: string; initial: AuthorV
                     <h2>{BLOCKS[b.type]}</h2>
                     {problem && <span className="todo">{problem}</span>}
                     <div className="tools">
-                      <button className="small-btn" aria-expanded={askFor === b.id} onClick={() => setAskFor(askFor === b.id ? '' : b.id)}>Claude</button>
+                      {ai && <button className="small-btn" aria-expanded={askFor === b.id} onClick={() => setAskFor(askFor === b.id ? '' : b.id)}>Claude</button>}
                       <button className="small-btn" disabled={i === 0} aria-label="Поднять блок" onClick={() => move(i, -1)}>↑</button>
                       <button className="small-btn" disabled={i === data.blocks.length - 1} aria-label="Опустить блок" onClick={() => move(i, 1)}>↓</button>
                       <button className="small-btn" onClick={() => {

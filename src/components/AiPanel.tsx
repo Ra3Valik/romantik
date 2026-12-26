@@ -3,16 +3,14 @@ import { useState } from 'react'
 import { api, message } from '@/lib/client.ts'
 import type { Block, BlockType } from '@/lib/types.ts'
 
-export type AiAccess = 'guest' | 'nokey' | 'ready'
-
 const IDEAS: Partial<Record<BlockType | 'page', string[]>> = {
   page: ['Придумай три вопроса о нас: ', 'Сделай тексты короче и смешнее', 'Добавь в конец приз и приглашение на ужин'],
   stories: ['Придумай подписи по тому, что видно на фото', 'Добавь слайд с признанием в конец', 'Сделай смешнее, без пафоса'],
   quiz: ['Сделай вопрос загадкой', 'Добавь три забавных неверных варианта'],
 }
 
-export function AiPanel({ access, token, scope, type, beforeRun, onBusy, onResult }: {
-  access: AiAccess; token: string
+export function AiPanel({ token, scope, type, beforeRun, onBusy, onResult }: {
+  token: string
   /** Пустая строка: вся страница */
   scope: string
   type: BlockType | 'page'
@@ -26,17 +24,6 @@ export function AiPanel({ access, token, scope, type, beforeRun, onBusy, onResul
   const [error, setError] = useState('')
   const [reply, setReply] = useState('')
   const [undo, setUndo] = useState<(() => void) | null>(null)
-
-  if (access !== 'ready') {
-    return (
-      <div className="ai">
-        <p>{access === 'guest'
-          ? 'Claude может придумать подписи и вопросы, добавить слайды и переписать тексты. Для этого нужен аккаунт и ваш ключ Claude.'
-          : 'Чтобы просить Claude о правках, добавьте в аккаунт свой ключ.'}</p>
-        <a className="small-btn" href="/account">{access === 'guest' ? 'Войти или зарегистрироваться' : 'Добавить ключ'}</a>
-      </div>
-    )
-  }
 
   async function run() {
     setBusy(true)

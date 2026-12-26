@@ -35,6 +35,12 @@ export function spread<T>(items: T[], n: number): T[] {
   return Array.from({ length: n }, (_, i) => items[Math.round((i * (items.length - 1)) / (n - 1))])
 }
 
+/** Раскладывает фото без дат по порядку на 12 месяцев: с начала периода или за последний год */
+export function evenMonths(items: { id: number; time: number }[], start = monthOf(new Date()) - 11): Map<number, number> {
+  const sorted = [...items].sort((a, b) => a.time - b.time || a.id - b.id)
+  return new Map(sorted.map((p, i) => [p.id, start + Math.floor((i * 12) / sorted.length)]))
+}
+
 export const OCCASIONS = {
   anniversary: ['Годовщина', 'С годовщиной!', 'Двенадцать месяцев, и в каждом мне повезло с тобой. Идём на следующий круг?'],
   birthday: ['День рождения', 'С днём рождения!', 'Год был хорош, потому что в нём ты. Пусть следующий будет ещё лучше.'],

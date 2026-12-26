@@ -1,7 +1,9 @@
 'use client'
 import { useId, useState } from 'react'
 import { message, upload } from '@/lib/client.ts'
+import { byDate } from '@/lib/photos.ts'
 import { LIMITS } from '@/lib/surprise.ts'
+import { monthName, monthOf } from '@/lib/year.ts'
 import type { Block, PrizeKind } from '@/lib/types.ts'
 import { StoriesForm } from './StoriesForm'
 
@@ -45,27 +47,40 @@ const ACCEPT = {
 }
 const NAMES = { image: 'фото', audio: 'аудио', video: 'видео' }
 
-export function FileField({ token, kind, value, onChange, label }: {
-  token: string; kind: 'image' | 'audio' | 'video'; value: string; onChange: (file: string) => void; label?: string
+export function FileField({ token, kind, value, onChange, label, max = 1 }: {
+  token: string; kind: 'image' | 'audio' | 'video'; value: string; label?: string
+  /** Сколько файлов можно выбрать за раз; onChange вызывается для каждого */
+  max?: number; onChange: (file: string, date: Date | null) => void
 }) {
   const id = useId()
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   return (
     <div className="file">
       {value && kind === 'image' && <img src={`/files/${value}`} alt="" />}
       {value && kind !== 'image' && <span>Файл загружен</span>}
-      <input id={id} type="file" accept={ACCEPT[kind]} disabled={busy} onChange={async (e) => {
+      <input id={id} type="file" accept={ACCEPT[kind]} multiple={max > 1} disabled={busy !== ''} onChange={async (e) => {
         const input = e.target
-        const chosen = input.files?.[0]
-        if (!chosen) return
-        setBusy(true)
-        setError('')
-        try { onChange(await upload(token, kind, chosen)) } catch (err) { setError(message(err)) }
+        const chosen = [...(input.files ?? [])]
         input.value = ''
-        setBusy(false)
+        if (!chosen.length) return
+        setBusy('Загружаем…')
+        setError('')
+        const problems: string[] = []
+        if (chosen.length > max) problems.push(`Взяли первые ${max} из ${chosen.length}: больше сюда не помещается.`)
+        const files = chosen.slice(0, max)
+        for (const [i, { file, date }] of (max > 1 ? await byDate(files) : files.map((file) => ({ file, date: null }))).entries()) {
+          if (files.length > 1) setBusy(`Загружаем ${i + 1} из ${files.length}`)
+          try {
+            onChange(await upload(token, kind, file), date)
+          } catch (err) {
+            problems.push(files.length > 1 ? `${file.name}: ${message(err)}` : message(err))
+          }
+        }
+        setError(problems.join(' '))
+        setBusy('')
       }} />
-      <label htmlFor={id} className="small-btn">{busy ? 'Загружаем…' : label ?? `${value ? 'Заменить' : 'Загрузить'} ${NAMES[kind]}`}</label>
+      <label htmlFor={id} className="small-btn">{busy || (label ?? `${value ? 'Заменить' : 'Загрузить'} ${NAMES[kind]}`)}</label>
       {error && <p className="error" role="alert">{error}</p>}
     </div>
   )
@@ -122,8 +137,15 @@ export function BlockForm({ block: b, token, onChange }: {
           </div>
         ))}
         {b.items.length < LIMITS.storyItems && (
-          <button type="button" className="small-btn"
-            onClick={() => set({ items: [...b.items, { file: '', caption: '', date: '' }] })}>Ещё одно фото</button>
+          <FileField token={token} kind="image" value="" label="Добавить фото, можно сразу несколько"
+            max={LIMITS.storyItems - b.items.filter((i) => i.file).length}
+            onChange={(file, date) => onChange((cur) => cur.type !== 'story' ? cur : {
+              ...cur,
+              items: [
+                ...cur.items.filter((i) => i.file || i.caption || i.date),
+                { file, caption: '', date: date ? monthName(monthOf(date)) : '' },
+              ].slice(0, LIMITS.storyItems),
+            })} />
         )}
       </>
     }

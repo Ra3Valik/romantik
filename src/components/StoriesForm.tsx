@@ -79,7 +79,7 @@ export function StoriesForm({ block: b, token, onChange }: {
             </div>
           ))}
           {slide.files.length < LIMITS.slideFiles && (
-            <FileField key={slide.id} token={token} kind="image" value="" label="Добавить фото"
+            <FileField key={slide.id} token={token} kind="image" value="" label="Добавить фото" max={LIMITS.slideFiles - slide.files.length}
               onChange={(f) => setSlide(slide.id, (s) => ({ files: [...s.files, f].slice(0, LIMITS.slideFiles) }))} />
           )}
         </div>
