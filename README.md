@@ -51,6 +51,12 @@ deploy/deploy.sh vdsina love.example.com
 
 Своего домена может и не быть: адрес вида `1-2-3-4.sslip.io` сам указывает на IP `1.2.3.4`, и сертификат для него тоже выдаётся.
 
+### Автоматическое обновление
+
+`.github/workflows/ci.yml` на каждый push запускает тесты и собирает образ. Push в `main` после этого обновляет сайт. Если новая версия не отвечает, сервер сам возвращает прежнюю.
+
+Секреты репозитория: `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_TARGET`. Их записывает `deploy/set-ci-secrets.sh`. Ключ CI отдельный и может только запустить `/opt/romantik/ci-receive.sh`. Изменения в `compose.yml`, `Caddyfile` и самом `ci-receive.sh` CI на сервер не переносит: первые два обновляет `deploy/deploy.sh`, третий копируется вручную.
+
 ### Бот Telegram
 
 1. Создайте бота у @BotFather и получите токен.
