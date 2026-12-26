@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import * as acc from '../src/lib/accounts.ts'
 import { applyResult, prepare } from '../src/lib/ai.ts'
+import { complete, onlyJson, pickModels } from '../src/lib/openrouter.ts'
 import * as store from '../src/lib/store.ts'
 import { cleanSurprise } from '../src/lib/surprise.ts'
 import { fromTemplate } from '../src/lib/templates.ts'
@@ -115,4 +116,44 @@ test('Telegram: одноразовый код, тексты, отключени�
   const accepted = JSON.stringify({ accepted: true, place: 'Кафе', time: '2027-02-14T16:00:00.000Z' })
   assert.match(eventText('accepted', accepted, 'Аня', 'Europe/Moscow'), /14 февраля.*19:00\nКафе/)
   assert.match(eventText('accepted', accepted, '', 'Нет/Такой'), /16:00 UTC/)
+})
+
+test('OpenRouter: только бесплатные модели, переход к следующей, понятные ошибки', async () => {
+  const model = (id: string, input = ['text', 'image']) => ({
+    id, architecture: { input_modalities: input, output_modalities: ['text'] }, supported_parameters: ['response_format'],
+  })
+  const list = [model('paid/vision'), model('x/text:free', ['text']), model('x/other:free'), model('google/gemma-4-31b-it:free')]
+  assert.deepEqual(pickModels(list).map((m) => m.id), ['google/gemma-4-31b-it:free', 'x/other:free'])
+  assert.equal(onlyJson('Вот:\n```json\n{"a":{}}\n```'), '{"a":{}}')
+
+  const real = globalThis.fetch
+  const sent: { model: string; messages: { content: unknown[] }[] }[] = []
+  const run = async (...answers: [number, object][]) => {
+    sent.length = 0
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/models')) return Response.json({ data: list })
+      sent.push(JSON.parse(String(init?.body)))
+      const [status, body] = answers.shift()!
+      return Response.json(body, { status })
+    }) as typeof fetch
+    const photos = Array.from({ length: 20 }, (_, i) => ({ alias: `photo${i + 1}`, load: async () => Buffer.from('x') }))
+    return complete('k', { system: '', schema: {}, photos, text: (n) => `фото: ${n}` }, JSON.parse, new AbortController().signal)
+  }
+  const ok: [number, object] = [200, { choices: [{ finish_reason: 'stop', message: { content: '{"a":1}' } }] }]
+  const bad = (code: number, message = ''): [number, object] => [code, { error: { code, message } }]
+  try {
+    assert.deepEqual(await run(bad(400), ok), { a: 1 })
+    // 20 фото с подписями и текст, затем 10
+    assert.deepEqual(sent.map((b) => b.messages[1].content.length), [41, 21])
+    assert.deepEqual(await run([200, { error: { code: 502, message: 'x' } }], ok), { a: 1 })
+    await assert.rejects(run(bad(429, 'Rate limit exceeded: free-models-per-day')), /на сегодня/)
+    assert.equal(sent.length, 1)
+    await assert.rejects(run(bad(429), bad(429)), /перегружены/)
+    await assert.rejects(run(bad(404), bad(404)), /settings\/privacy/)
+    await assert.rejects(run(bad(401)), /не подошёл/)
+  } finally {
+    globalThis.fetch = real
+  }
+  assert.equal(acc.providerOf(`sk-or-v1-${'a'.repeat(64)}`), 'openrouter')
+  assert.equal(acc.providerOf('AIza-что-то'), null)
 })

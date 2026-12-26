@@ -1,12 +1,12 @@
-// Аккаунты, сессии и ключи Claude. Импортировать только на сервере.
+// Аккаунты, сессии и ключи нейросетей. Импортировать только на сервере.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { UserError, checkSecret, dataDir, db, hashSecret, limit, sha } from './store.ts'
-import type { Surprise } from './types.ts'
+import type { Assistant, Surprise } from './types.ts'
 
-export type User = { id: number; email: string; keyHint: string }
-type UserRow = { id: number; email: string; password_hash: string; api_key: string; key_hint: string }
+export type User = { id: number; email: string; keyHint: string; assistant: Assistant | null }
+type UserRow = { id: number; email: string; password_hash: string; api_key: string; key_hint: string; key_provider: Assistant }
 const DAY = 86400_000
 export const SESSION_DAYS = 90
 
@@ -76,9 +76,9 @@ export const logout = (session: string) => void db().prepare('DELETE FROM sessio
 export function userBySession(session: string): User | null {
   if (!session) return null
   const row = db().prepare(
-    'SELECT u.id, u.email, u.key_hint FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?',
+    'SELECT u.id, u.email, u.key_hint, u.key_provider FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires > ?',
   ).get(sha(session), Date.now()) as UserRow | undefined
-  return row ? { id: row.id, email: row.email, keyHint: row.key_hint } : null
+  return row ? { id: row.id, email: row.email, keyHint: row.key_hint, assistant: row.key_hint ? row.key_provider : null } : null
 }
 
 export function resetPassword(emailRaw: string, password: string) {
@@ -88,14 +88,18 @@ export function resetPassword(emailRaw: string, password: string) {
   db().prepare('DELETE FROM sessions WHERE user_id = ?').run(row.id)
 }
 
-// --- Ключ Claude ---
+// --- Ключ нейросети ---
+
+export const providerOf = (key: string): Assistant | null =>
+  /^sk-ant-[\w-]{20,300}$/.test(key) ? 'claude' : /^sk-or-v1-[\w-]{20,300}$/.test(key) ? 'openrouter' : null
 
 export function setApiKey(userId: number, key: string) {
-  db().prepare('UPDATE users SET api_key = ?, key_hint = ? WHERE id = ?').run(key && encrypt(key), key && key.slice(-4), userId)
+  db().prepare('UPDATE users SET api_key = ?, key_hint = ?, key_provider = ? WHERE id = ?')
+    .run(key && encrypt(key), key && key.slice(-4), providerOf(key) ?? 'claude', userId)
 }
 export function getApiKey(userId: number): string {
   const row = db().prepare('SELECT api_key FROM users WHERE id = ?').get(userId) as { api_key: string } | undefined
-  if (!row?.api_key) throw new UserError('Сначала добавьте ключ Claude в аккаунте', 403)
+  if (!row?.api_key) throw new UserError('Сначала добавьте ключ нейросети в аккаунте', 403)
   return decrypt(row.api_key)
 }
 

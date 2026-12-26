@@ -82,6 +82,9 @@ export function db(): DatabaseSync {
       ALTER TABLE surprises ADD COLUMN tg_code TEXT NOT NULL DEFAULT '';
     `)
   }
+  if (!d.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'key_provider')) {
+    d.exec("ALTER TABLE users ADD COLUMN key_provider TEXT NOT NULL DEFAULT 'claude'")
+  }
   cache.romantikDb = d
   return d
 }

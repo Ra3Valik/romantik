@@ -1,5 +1,5 @@
 import type { NextRequest } from 'next/server'
-import { setApiKey } from '@/lib/accounts.ts'
+import { providerOf, setApiKey } from '@/lib/accounts.ts'
 import { checkKey } from '@/lib/ai.ts'
 import { errorResponse, readJson, userOf } from '@/lib/http.ts'
 import { UserError, limit } from '@/lib/store.ts'
@@ -14,7 +14,7 @@ export async function PUT(req: NextRequest) {
   try {
     const user = requireUser(req)
     const key = String((await readJson(req)).key ?? '').trim()
-    if (!/^sk-ant-[\w-]{20,300}$/.test(key)) throw new UserError('Это не похоже на ключ Claude. Он начинается с sk-ant-')
+    if (!providerOf(key)) throw new UserError('Это не похоже на ключ. У OpenRouter он начинается с sk-or-v1-, у Claude с sk-ant-')
     limit(`key:${user.id}`, 20, 3600_000)
     await checkKey(key)
     setApiKey(user.id, key)

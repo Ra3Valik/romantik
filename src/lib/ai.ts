@@ -1,7 +1,9 @@
-// Правки через Claude по ключу пользователя. Импортировать только на сервере.
+// Правки через нейросеть по ключу пользователя: Claude или бесплатные модели OpenRouter. Импортировать только на сервере.
 import Anthropic from '@anthropic-ai/sdk'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
+import { providerOf } from './accounts.ts'
+import * as openrouter from './openrouter.ts'
 import { UserError, filePath } from './store.ts'
 import { cleanSurprise } from './surprise.ts'
 import { newId } from './templates.ts'
@@ -80,9 +82,9 @@ export function applyResult(data: Surprise, blockId: string, names: Map<string, 
   try {
     result = JSON.parse(text, (key, v) => (typeof v === 'string' && (key === 'file' || /^\d+$/.test(key)) ? files.get(v) ?? v : v))
   } catch {
-    throw new UserError('Claude прислал неполный ответ. Попробуйте ещё раз', 502)
+    throw new UserError('Нейросеть прислала неполный ответ. Попробуйте ещё раз', 502)
   }
-  if (!Array.isArray(result?.blocks)) throw new UserError('Claude прислал неполный ответ. Попробуйте ещё раз', 502)
+  if (!Array.isArray(result?.blocks)) throw new UserError('Нейросеть прислала неполный ответ. Попробуйте ещё раз', 502)
 
   const oldBlocks = new Set(data.blocks.map((b) => b.id))
   const oldSlides = new Set(data.blocks.flatMap((b) => (b.type === 'stories' ? b.slides.map((x) => x.id) : [])))
@@ -97,11 +99,11 @@ export function applyResult(data: Surprise, blockId: string, names: Map<string, 
   let blocks: Block[] = cleanSurprise({ blocks: raw }).blocks
   if (blockId) {
     const old = data.blocks.find((b) => b.id === blockId)!
-    if (blocks[0]?.type !== old.type) throw new UserError('Claude прислал не тот блок. Попробуйте ещё раз', 502)
+    if (blocks[0]?.type !== old.type) throw new UserError('Нейросеть прислала не тот блок. Попробуйте ещё раз', 502)
     const changed = { ...blocks[0], id: blockId }
     blocks = data.blocks.map((b) => (b.id === blockId ? changed : b))
   } else if (!blocks.length && data.blocks.length) {
-    throw new UserError('Claude вернул пустую страницу. Попробуйте описать иначе', 502)
+    throw new UserError('Нейросеть вернула пустую страницу. Попробуйте описать иначе', 502)
   }
   return { reply: typeof result.reply === 'string' ? result.reply.slice(0, 2000) : '', blocks }
 }
@@ -124,6 +126,7 @@ function explain(e: unknown): unknown {
 }
 
 export async function checkKey(apiKey: string) {
+  if (providerOf(apiKey) === 'openrouter') return openrouter.checkKey(apiKey)
   try {
     await clientFor(apiKey).models.retrieve(MODEL, {}, { timeout: 15_000, maxRetries: 1 })
   } catch (e) {
@@ -135,30 +138,39 @@ export async function edit(
   apiKey: string, data: Surprise, input: { blockId: string; instruction: string; timeZone: string }, signal: AbortSignal,
 ) {
   const { json, names, schema } = prepare(data, input.blockId)
+  const photos: openrouter.Photo[] = [...names].filter(([, alias]) => alias.startsWith('photo')).map(([file, alias]) => ({
+    alias,
+    load: (size) => readFile(filePath(file))
+      .then((b) => sharp(b).rotate().resize(size, size, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer())
+      .catch(() => null),
+  }))
+  const request = (shown: number) => [
+    `Получатель: ${data.recipient || 'не указан'}. Автор: ${data.author || 'не указан'}.`,
+    `Сейчас ${new Date().toISOString()}, часовой пояс автора: ${input.timeZone}.`,
+    shown < photos.length ? `Показаны не все фото: ${shown} из ${photos.length}. Не описывай то, чего не видишь.` : '',
+    input.blockId ? 'Ниже один блок страницы. Верни в blocks только его.' : 'Ниже вся страница.',
+    `<blocks>${json}</blocks>`,
+    `Просьба автора: ${input.instruction}`,
+  ].filter(Boolean).join('\n\n')
+
+  if (providerOf(apiKey) === 'openrouter') {
+    return openrouter.complete(apiKey, { system: SYSTEM, schema, photos, text: request },
+      (text) => applyResult(data, input.blockId, names, text), signal)
+  }
+
   const content: Anthropic.Beta.BetaContentBlockParam[] = []
-  const photos = [...names].filter(([, alias]) => alias.startsWith('photo'))
+  let shown = 0
   // По одному: на сервере мало памяти
-  for (const [file, alias] of photos.slice(0, MAX_IMAGES)) {
-    const small = await readFile(filePath(file))
-      .then((b) => sharp(b).rotate().resize(768, 768, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer())
-      .catch(() => null)
+  for (const { alias, load } of photos.slice(0, MAX_IMAGES)) {
+    const small = await load(768)
     if (!small) continue
+    shown++
     content.push(
       { type: 'text', text: `${alias}:` },
       { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: small.toString('base64') } },
     )
   }
-  content.push({
-    type: 'text',
-    text: [
-      `Получатель: ${data.recipient || 'не указан'}. Автор: ${data.author || 'не указан'}.`,
-      `Сейчас ${new Date().toISOString()}, часовой пояс автора: ${input.timeZone}.`,
-      photos.length > MAX_IMAGES ? `Показаны первые ${MAX_IMAGES} фото из ${photos.length}.` : '',
-      input.blockId ? 'Ниже один блок страницы. Верни в blocks только его.' : 'Ниже вся страница.',
-      `<blocks>${json}</blocks>`,
-      `Просьба автора: ${input.instruction}`,
-    ].filter(Boolean).join('\n\n'),
-  })
+  content.push({ type: 'text', text: request(shown) })
 
   let message: Anthropic.Beta.BetaMessage
   try {
