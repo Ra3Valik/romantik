@@ -74,3 +74,6 @@ export type PublicState =
 
 export type EventKind = 'opened' | 'solved' | 'finished' | 'accepted' | 'declined'
 export type SurpriseEvent = { id: number; kind: EventKind; detail: string; at: string }
+
+/** Чей ключ подключил автор: от него зависит, кто выполняет просьбы в редакторе */
+export type Assistant = 'claude' | 'openrouter'

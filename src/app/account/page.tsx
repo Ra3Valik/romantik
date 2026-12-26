@@ -12,7 +12,7 @@ export default async function Page() {
     <div className="editor">
       <header className="bar"><a href="/" className="logo">Романтик</a></header>
       <main className="account">
-        {user ? <Account email={user.email} keyHint={user.keyHint} surprises={listSurprises(user.id)} /> : <AuthForm />}
+        {user ? <Account email={user.email} keyHint={user.keyHint} assistant={user.assistant} surprises={listSurprises(user.id)} /> : <AuthForm />}
       </main>
     </div>
   )

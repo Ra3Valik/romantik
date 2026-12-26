@@ -18,5 +18,5 @@ export default async function Page({ params }: { params: Promise<{ token: string
     throw e
   }
   const user = userBySession((await cookies()).get(SESSION)?.value ?? '')
-  return <Editor token={token} initial={view} ai={Boolean(user?.keyHint)} />
+  return <Editor token={token} initial={view} ai={user?.assistant ?? null} />
 }

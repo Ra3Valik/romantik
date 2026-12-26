@@ -238,7 +238,8 @@ small { font-size: .86rem; color: #75424f; }
 .months .picks { flex-basis: 100%; }
 .months .picks:empty { display: none; }
 
-/* Claude и аккаунт */
+/* Нейросеть и аккаунт */
+.steps { margin: 0; padding-left: 1.4rem; display: grid; gap: .45rem; }
 .ai { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; padding: 1rem; border-radius: 10px; background: #fdeaee; }
 .ai-reply { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; font-weight: 600; }
 .is-busy { opacity: .65; }

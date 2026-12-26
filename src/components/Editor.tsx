@@ -5,7 +5,7 @@ import { api, forgetMine, message, rememberMine } from '@/lib/client.ts'
 import type { AuthorView } from '@/lib/store.ts'
 import { LIMITS, blockProblem, toPublic } from '@/lib/surprise.ts'
 import { emptyBlock } from '@/lib/templates.ts'
-import type { Block, BlockType, LockKind, Surprise, Theme } from '@/lib/types.ts'
+import type { Assistant, Block, BlockType, LockKind, Surprise, Theme } from '@/lib/types.ts'
 import { AiPanel } from './AiPanel'
 import { BlockForm, DateField, Field } from './BlockForm'
 import { BlockView } from './BlockView'
@@ -16,15 +16,16 @@ const BLOCKS: Record<BlockType, string> = {
   quiz: 'Вопрос', puzzle: 'Пазл', prize: 'Приз', invite: 'Приглашение',
 }
 const THEMES: Record<Theme, string> = { cherry: 'Вишня', night: 'Ночь', meadow: 'Луг' }
-const TABS = { page: 'Страница', claude: 'Claude', access: 'Доступ', share: 'Отправка' }
+const TABS = { page: 'Страница', ai: 'Нейросеть', access: 'Доступ', share: 'Отправка' }
 type Tab = keyof typeof TABS
 
 export function Editor({ token, initial, ai }: {
   token: string; initial: AuthorView
-  /** Подключён ли ключ Claude. Без него кнопок Claude нет */
-  ai: boolean
+  /** Чей ключ подключён. Без ключа кнопок нейросети нет */
+  ai: Assistant | null
 }) {
   const router = useRouter()
+  const aiName = ai === 'claude' ? 'Claude' : 'Нейросеть'
   const [data, setData] = useState<Surprise>(initial.data)
   const [meta, setMeta] = useState({ slug: initial.slug, published: initial.published, hasSecret: initial.hasSecret })
   const [secret, setSecret] = useState('')
@@ -85,12 +86,12 @@ export function Editor({ token, initial, ai }: {
 
   const set = (fields: Partial<Surprise>) => setData((d) => ({ ...d, ...fields }))
   const setBlocks = (f: (b: Block[]) => Block[]) => setData((d) => ({ ...d, blocks: f(d.blocks) }))
-  const aiPanel = (scope: string, type: BlockType | 'page') => (
-    <AiPanel key={scope} token={token} scope={scope} type={type} beforeRun={() => save()} onBusy={setAiBusy}
+  const aiPanel = (scope: string, type: BlockType | 'page') => ai && (
+    <AiPanel key={scope} assistant={ai} token={token} scope={scope} type={type} beforeRun={() => save()} onBusy={setAiBusy}
       onResult={(blocks) => {
         const before = latest.current.data.blocks
         setBlocks(() => blocks)
-        // Отменяем только то, что менял Claude: другие блоки автор мог поправить позже
+        // Отменяем только то, что меняла нейросеть: другие блоки автор мог поправить позже
         const old = before.find((b) => b.id === scope)
         return () => setBlocks((now) => (old ? now.map((b) => (b.id === scope ? old : b)) : before))
       }} />
@@ -106,9 +107,9 @@ export function Editor({ token, initial, ai }: {
       <header className="bar">
         <a href="/" className="logo">Романтик</a>
         <nav aria-label="Разделы редактора">
-          {(Object.keys(TABS) as Tab[]).filter((t) => t !== 'claude' || ai).map((t) => (
+          {(Object.keys(TABS) as Tab[]).filter((t) => t !== 'ai' || ai).map((t) => (
             <button key={t} aria-current={tab === t && !preview ? 'page' : undefined}
-              onClick={() => { setTab(t); setPreview(false) }}>{TABS[t]}</button>
+              onClick={() => { setTab(t); setPreview(false) }}>{t === 'ai' ? aiName : TABS[t]}</button>
           ))}
           <button className="only-narrow" aria-current={preview ? 'page' : undefined} onClick={() => setPreview(true)}>Просмотр</button>
         </nav>
@@ -147,7 +148,7 @@ export function Editor({ token, initial, ai }: {
                     <h2>{BLOCKS[b.type]}</h2>
                     {problem && <span className="todo">{problem}</span>}
                     <div className="tools">
-                      {ai && <button className="small-btn" aria-expanded={askFor === b.id} onClick={() => setAskFor(askFor === b.id ? '' : b.id)}>Claude</button>}
+                      {ai && <button className="small-btn" aria-expanded={askFor === b.id} onClick={() => setAskFor(askFor === b.id ? '' : b.id)}>{aiName}</button>}
                       <button className="small-btn" disabled={i === 0} aria-label="Поднять блок" onClick={() => move(i, -1)}>↑</button>
                       <button className="small-btn" disabled={i === data.blocks.length - 1} aria-label="Опустить блок" onClick={() => move(i, 1)}>↓</button>
                       <button className="small-btn" onClick={() => {
@@ -173,10 +174,10 @@ export function Editor({ token, initial, ai }: {
               </section>
             )}
           </>}
-          {tab === 'claude' && (
+          {tab === 'ai' && (
             <section className="panel">
-              <h2>Попросить Claude</h2>
-              <p>Claude видит всю страницу и может менять, добавлять и переставлять любые блоки. Правку можно отменить.</p>
+              <h2>Попросить {ai === 'claude' ? 'Claude' : 'нейросеть'}</h2>
+              <p>{aiName} видит всю страницу и может менять, добавлять и переставлять любые блоки. Правку можно отменить.</p>
               {aiPanel('', 'page')}
             </section>
           )}
